@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="theme-color" content="#111827">
+<title>Gym Tracker</title>
+  .chk{flex:0 0 44px;background:var(--card2);color:var(--mut);border:none;border-radius:8px;padding:10px 0;font-size:18px}
+  .chk.ok{background:var(--acc);color:#052e16}
+  .pr{background:#422006;color:#fbbf24;border-radius:6px;padding:2px 6px;font-size:12px;margin-left:6px;font-weight:700}
+  .rec{color:#fbbf24;font-size:12px;margin-bottom:6px}
+  #timer{position:fixed;left:8px;right:8px;bottom:62px;background:var(--card);border:2px solid var(--acc);border-radius:14px;padding:10px 14px;display:flex;align-items:center;gap:10px;z-index:9}
+  #timer.fin{background:var(--acc);color:#052e16;border-color:#fff}
+  #timer .t{font-size:30px;font-weight:800;flex:1;font-variant-numeric:tabular-nums}
+  #timer button{background:var(--card2);color:var(--txt);border:none;border-radius:8px;padding:10px 12px;font-size:14px;font-weight:700}
+<style>
+  :root{--bg:#0f172a;--card:#1e293b;--card2:#334155;--txt:#f1f5f9;--mut:#94a3b8;--acc:#22c55e;--red:#ef4444;}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,sans-serif;padding-bottom:70px}
+  header{padding:14px 16px;font-size:20px;font-weight:700;position:sticky;top:0;background:var(--bg);z-index:5}
+  main{padding:0 12px 20px}
+  nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--card2)}
+  nav button{flex:1;padding:14px 4px;background:none;border:none;color:var(--mut);font-size:13px}
+  nav button.on{color:var(--acc);font-weight:700}
+  .card{background:var(--card);border-radius:12px;padding:12px;margin-bottom:12px}
+  h3{margin:0 0 8px;font-size:16px}
+  button.b{background:var(--acc);color:#052e16;border:none;border-radius:10px;padding:12px 14px;font-weight:700;font-size:15px}
+  button.s{background:var(--card2);color:var(--txt);border:none;border-radius:8px;padding:8px 10px;font-size:13px}
+  button.d{background:var(--red);color:#fff;border:none;border-radius:8px;padding:8px 10px;font-size:13px}
+  input,select{background:var(--card2);color:var(--txt);border:none;border-radius:8px;padding:10px;font-size:16px;width:100%}
+  .row{display:flex;gap:8px;align-items:center;margin-bottom:6px}
+  .row>*{flex:1}
+  .row .n{flex:0 0 26px;color:var(--mut);text-align:center}
+  .row .x{flex:0 0 36px}
+  .mut{color:var(--mut);font-size:13px}
+  .big{font-size:26px;font-weight:800;color:var(--acc)}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  canvas{width:100%;height:180px;background:var(--card);border-radius:12px}
+  .hide{display:none}
+  .tag{display:inline-block;background:var(--card2);border-radius:6px;padding:2px 6px;font-size:11px;margin-left:6px;color:var(--mut)}
+</style>
+</head>
+<body>
+<header id="title">Séance</header>
+<main id="app"></main>
+<nav>
+  <button data-t="seance" class="on">Séance</button>
+  <button data-t="stats">Stats</button>
+  <button data-t="corps">Poids corps</button>
+  <button data-t="routines">Routines</button>
+<div id="timer" class="hide">
+  <div class="t" id="tt">2:00</div>
+  <button onclick="timerAdd(-15)">−15</button>
+  <button onclick="timerAdd(15)">+15</button>
+  <button onclick="timerStop()">✕</button>
+</div>
+</nav>
+
+<script>
+/* ---------- Données ---------- */
+const KEY='gymtracker_v1';
+let DB=load();
+
+function defaults(){
+  const ex=(id,nom,bw=false,type='charge')=>({id,nom,bw,type});
+  const exercices=[
+    ex('hip_thrust','Hip Thrust'),ex('prone_leg_curl','Prone Leg Curl'),ex('leg_press','Leg Press'),
+    ex('pull_down','Pull Down'),ex('rowing','Rowing'),ex('biceps_curl','Biceps Curl'),
+    ex('triceps','Triceps'),ex('incline_bench','Incline Bench Press'),ex('pec_deck','Pec Deck'),
+    ex('traction','Traction',true),
+    ex('crunch','Crunch','',false),ex('dead_bug','Dead Bug','',false),ex('leg_raise','Leg Raise','',false),
+    ex('russian_twist','Russian Twist'),ex('planck_crunch','Planck Crunch'),
+    ex('mountain_climber','Mountain Climber'),ex('planck','Planck')
+  ];
+  // exercices de gainage : temps en secondes
+  ['crunch','dead_bug','leg_raise','russian_twist','planck_crunch','mountain_climber','planck'].forEach(id=>{
+    const e=exercices.find(x=>x.id===id);e.type='temps';e.bw=false;
+  });
+  return {
+    exercices,
+    routines:[
+      {id:'bas',nom:'Bas du corps',exos:['hip_thrust','prone_leg_curl','leg_press']},
+      {id:'haut',nom:'Haut du corps',exos:['pull_down','rowing','biceps_curl','triceps','incline_bench','pec_deck','traction']},
+      {id:'abdos',nom:'Abdos',exos:['crunch','dead_bug','leg_raise','russian_twist','planck_crunch','mountain_climber','planck']}
+    ],
+    seances:[],      // {id,date,routineId,sets:[{exId,poids,reps,temps,lest}]}
+    poidsCorps:[]    // {date,kg}
+  };
+}
+function load(){
+  try{const d=JSON.parse(localStorage.getItem(KEY));if(d)return d;}catch(e){}
+  return defaults();
+}
+function save(){localStorage.setItem(KEY,JSON.stringify(DB));}
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const today=()=>new Date().toISOString().slice(0,10);
+const exo=id=>DB.exercices.find(e=>e.id===id);
+const fmt=n=>Math.round(n*10)/10;
+
+function dernierPoidsCorps(date){
+  const l=DB.poidsCorps.filter(p=>p.date<=date).sort((a,b)=>b.date.localeCompare(a.date));
+  return l.length?l[0].kg:null;
+}
+function volumeSet(s,date){
+  const e=exo(s.exId);if(!e||e.type==='temps')return 0;
+  const reps=+s.reps||0;
+  if(e.bw){
+    const bw=dernierPoidsCorps(date);
+    if(bw==null)return 0;
+    return (bw+(+s.lest||0))*reps;
+  }
+  return (+s.poids||0)*reps;
+}
+function dernieresPerfs(exId){
+  for(let i=DB.seances.length-1;i>=0;i--){
+    const s=DB.seances.slice().sort((a,b)=>a.date.localeCompare(b.date))[i];
+    const sets=s.sets.filter(x=>x.exId===exId);
+    if(sets.length)return sets;
+  }
+  return [];
+}
+
+/* ---------- Navigation ---------- */
+let tab='seance', draft=null;
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('nav button').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');tab=b.dataset.t;render();
+});
+function render(){
+  const t={seance:'Séance',stats:'Statistiques',corps:'Poids de corps',routines:'Routines'};
+  document.getElementById('title').textContent=t[tab];
+  ({seance:vSeance,stats:vStats,corps:vCorps,routines:vRoutines})[tab]();
+}
+const $=h=>{document.getElementById('app').innerHTML=h};
+
+/* ---------- Séance ---------- */
+function vSeance(){
+  if(!draft){
+    $(`<div class="card"><h3>Nouvelle séance</h3>
+      <div class="mut">Date</div><input type="date" id="d" value="${today()}" style="margin-bottom:10px">
+      ${DB.routines.map(r=>`<button class="b" style="width:100%;margin-bottom:8px" onclick="startSeance('${r.id}')">${r.nom}</button>`).join('')}
+      </div>
+      <div class="card"><h3>Repos entre séries</h3>
+      <div class="row"><input type="number" inputmode="numeric" value="${restDuree()}" onchange="DB.reglages=DB.reglages||{};DB.reglages.repos=Math.max(10,+this.value||120);save()"><div class="mut">secondes</div></div></div>
+      <div class="card"><h3>Dernières séances</h3>
+      ${DB.seances.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,8).map(s=>{
+        const r=DB.routines.find(x=>x.id===s.routineId);
+        return `<div class="row"><div>${s.date} · ${r?r.nom:'(routine supprimée)'}<div class="mut">${fmt(volTotalSeance(s))} kg</div></div>
+        <button class="s x" style="flex:0 0 auto" onclick="editSeance('${s.id}')">Éditer</button>
+        <button class="d x" style="flex:0 0 auto" onclick="delSeance('${s.id}')">✕</button></div>`;
+      }).join('')||'<div class="mut">Aucune séance enregistrée.</div>'}
+      </div>`);
+    return;
+  }
+  const r=DB.routines.find(x=>x.id===draft.routineId);
+  let h=`<div class="mut" style="margin-bottom:8px">${r?r.nom:''} · ${draft.date}</div>`;
+  const ids=[...new Set(draft.sets.map(s=>s.exId))];
+  ids.forEach(id=>{
+    const e=exo(id);if(!e)return;
+    const sets=draft.sets.map((s,i)=>({s,i})).filter(o=>o.s.exId===id);
+    const prev=dernieresPerfs(id);
+    const rec=recordTexte(id,draft.id);
+    h+=`<div class="card"><h3>${e.nom}${e.bw?'<span class="tag">poids de corps</span>':''}</h3>
+    ${prev.length?`<div class="mut" style="margin-bottom:4px">Dernière fois : ${prev.map(p=>e.type==='temps'?p.temps+'s':(e.bw?'+'+(p.lest||0):p.poids)+'×'+p.reps).join(' | ')}</div>`:''}
+    ${rec?`<div class="rec">${rec}</div>`:''}`;
+    sets.forEach((o,k)=>{
+      h+=`<div class="row"><div class="n">${k+1}</div>`;
+      if(e.type==='temps') h+=`<input type="number" inputmode="decimal" placeholder="sec" value="${o.s.temps??''}" oninput="draft.sets[${o.i}].temps=this.value">`;
+      else{
+        if(e.bw) h+=`<input type="number" inputmode="decimal" placeholder="lest kg" value="${o.s.lest??''}" oninput="draft.sets[${o.i}].lest=this.value">`;
+        else h+=`<input type="number" inputmode="decimal" placeholder="kg" value="${o.s.poids??''}" oninput="draft.sets[${o.i}].poids=this.value">`;
+        h+=`<input type="number" inputmode="numeric" placeholder="reps" value="${o.s.reps??''}" oninput="draft.sets[${o.i}].reps=this.value">`;
+      }
+      h+=`<button class="chk ${o.s.fait?'ok':''}" onclick="valider(${o.i})">✓</button>
+          <button class="d x" onclick="draft.sets.splice(${o.i},1);vSeance()">✕</button></div>`;
+      if(o.s.fait){const b=badgePR(o.s);if(b)h+=`<div style="margin:-2px 0 6px 34px">${b}</div>`;}
+    });
+    h+=`<button class="s" onclick="addSet('${id}')">+ Série</button></div>`;
+  });
+  const bw=dernierPoidsCorps(draft.date);
+  if(draft.sets.some(s=>exo(s.exId)?.bw)&&bw==null)
+    h=`<div class="card" style="border:1px solid var(--red)">Aucun poids de corps enregistré : les tractions ne compteront pas dans le volume. Ajoute-le dans l'onglet « Poids corps ».</div>`+h;
+  h+=`<button class="b" style="width:100%;margin-bottom:8px" onclick="finish()">Terminer et enregistrer</button>
+      <button class="s" style="width:100%;margin-bottom:90px" onclick="draft=null;timerStop();vSeance()">Annuler</button>`;
+  $(h);
+}
+function valider(i){
+  const s=draft.sets[i];
+  s.fait=!s.fait;
+  if(s.fait)timerStart();
+  vSeance();
+}
+  if(!draft){
+    $(`<div class="card"><h3>Nouvelle séance</h3>
+      <div class="mut">Date</div><input type="date" id="d" value="${today()}" style="margin-bottom:10px">
+      ${DB.routines.map(r=>`<button class="b" style="width:100%;margin-bottom:8px" onclick="startSeance('${r.id}')">${r.nom}</button>`).join('')}
+      </div>
+      <div class="card"><h3>Dernières séances</h3>
+      ${DB.seances.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,8).map(s=>{
+        const r=DB.routines.find(x=>x.id===s.routineId);
+        return `<div class="row"><div>${s.date} · ${r?r.nom:'(routine supprimée)'}<div class="mut">${fmt(volTotalSeance(s))} kg</div></div>
+        <button class="s x" style="flex:0 0 auto" onclick="editSeance('${s.id}')">Éditer</button>
+        <button class="d x" style="flex:0 0 auto" onclick="delSeance('${s.id}')">✕</button></div>`;
+      }).join('')||'<div class="mut">Aucune séance enregistrée.</div>'}
+      </div>`);
+    return;
+  }
+  const r=DB.routines.find(x=>x.id===draft.routineId);
+  let h=`<div class="mut" style="margin-bottom:8px">${r?r.nom:''} · ${draft.date}</div>`;
+  const ids=[...new Set(draft.sets.map(s=>s.exId))];
+  ids.forEach(id=>{
+    const e=exo(id);if(!e)return;
+    const sets=draft.sets.map((s,i)=>({s,i})).filter(o=>o.s.exId===id);
+    const prev=dernieresPerfs(id);
+    h+=`<div class="card"><h3>${e.nom}${e.bw?'<span class="tag">poids de corps</span>':''}</h3>
+    ${prev.length?`<div class="mut" style="margin-bottom:6px">Dernière fois : ${prev.map(p=>e.type==='temps'?p.temps+'s':(e.bw?'+'+(p.lest||0):p.poids)+'×'+p.reps).join(' | ')}</div>`:''}`;
+    sets.forEach((o,k)=>{
+      h+=`<div class="row"><div class="n">${k+1}</div>`;
+      if(e.type==='temps') h+=`<input type="number" inputmode="decimal" placeholder="sec" value="${o.s.temps??''}" oninput="draft.sets[${o.i}].temps=this.value">`;
+      else{
+        if(e.bw) h+=`<input type="number" inputmode="decimal" placeholder="lest kg" value="${o.s.lest??''}" oninput="draft.sets[${o.i}].lest=this.value">`;
+        else h+=`<input type="number" inputmode="decimal" placeholder="kg" value="${o.s.poids??''}" oninput="draft.sets[${o.i}].poids=this.value">`;
+        h+=`<input type="number" inputmode="numeric" placeholder="reps" value="${o.s.reps??''}" oninput="draft.sets[${o.i}].reps=this.value">`;
+      }
+      h+=`<button class="d x" onclick="draft.sets.splice(${o.i},1);vSeance()">✕</button></div>`;
+    });
+    h+=`<button class="s" onclick="addSet('${id}')">+ Série</button></div>`;
+  });
+  const bw=dernierPoidsCorps(draft.date);
+  if(draft.sets.some(s=>exo(s.exId)?.bw)&&bw==null)
+    h=`<div class="card" style="border:1px solid var(--red)">Aucun poids de corps enregistré : les tractions ne compteront pas dans le volume. Ajoute-le dans l'onglet « Poids corps ».</div>`+h;
+  h+=`<button class="b" style="width:100%;margin-bottom:8px" onclick="finish()">Terminer et enregistrer</button>
+      <button class="s" style="width:100%" onclick="draft=null;vSeance()">Annuler</button>`;
+  $(h);
+}
+function startSeance(rid){
+  const r=DB.routines.find(x=>x.id===rid);
+  const date=document.getElementById('d').value||today();
+  draft={id:uid(),date,routineId:rid,sets:[]};
+  r.exos.forEach(id=>{
+    const prev=dernieresPerfs(id);
+    const n=Math.max(prev.length,3);
+    for(let i=0;i<n;i++){
+      const p=prev[i]||{};
+      draft.sets.push({exId:id,poids:p.poids??'',reps:p.reps??'',temps:p.temps??'',lest:p.lest??''});
+    }
+  });
+  vSeance();
+}
+function addSet(id){
+  const last=[...draft.sets].reverse().find(s=>s.exId===id)||{};
+  const idx=draft.sets.map(s=>s.exId).lastIndexOf(id);
+  draft.sets.splice(idx+1,0,{exId:id,poids:last.poids??'',reps:last.reps??'',temps:last.temps??'',lest:last.lest??''});
+  vSeance();
+}
+function finish(){
+  draft.sets=draft.sets.filter(s=>s.poids!==''||s.reps!==''||s.temps!==''||s.lest!=='');
+  const i=DB.seances.findIndex(s=>s.id===draft.id);
+  if(i>=0)DB.seances[i]=draft;else DB.seances.push(draft);
+  save();draft=null;vSeance();
+  timerStop();
+  draft.sets=draft.sets.filter(s=>s.poids!==''||s.reps!==''||s.temps!==''||s.lest!=='');
+}
+function editSeance(id){draft=JSON.parse(JSON.stringify(DB.seances.find(s=>s.id===id)));
+  // s'assurer que chaque exercice de la routine apparaît
+  vSeance();}
+function delSeance(id){if(confirm('Supprimer cette séance ?')){DB.seances=DB.seances.filter(s=>s.id!==id);save();vSeance();}}
+function volTotalSeance(s){return s.sets.reduce((a,x)=>a+volumeSet(x,s.date),0);}
+
+/* ---------- Stats ---------- */
+let statExo='__total__';
+function vStats(){
+  const opts=`<option value="__total__">Volume total par séance</option>`+
+    DB.exercices.filter(e=>e.type!=='temps').map(e=>`<option value="${e.id}" ${statExo===e.id?'selected':''}>${e.nom}</option>`).join('');
+  const seances=DB.seances.slice().sort((a,b)=>a.date.localeCompare(b.date));
+  let pts;
+  if(statExo==='__total__') pts=seances.map(s=>({d:s.date,v:volTotalSeance(s)}));
+  else pts=seances.map(s=>({d:s.date,v:s.sets.filter(x=>x.exId===statExo).reduce((a,x)=>a+volumeSet(x,s.date),0)})).filter(p=>p.v>0);
+  $(`<div class="card"><select onchange="statExo=this.value;vStats()">${opts}</select></div>
+    <canvas id="cv" width="700" height="360"></canvas>
+    <div class="card" style="margin-top:12px"><h3>Détail</h3>
+    ${pts.slice().reverse().map(p=>`<div class="row"><div>${p.d}</div><div style="text-align:right"><b>${fmt(p.v)} kg</b></div></div>`).join('')||'<div class="mut">Pas encore de données.</div>'}
+    </div>`);
+  draw(pts);
+}
+function draw(pts){
+  const c=document.getElementById('cv'),g=c.getContext('2d');
+  g.clearRect(0,0,c.width,c.height);
+  if(pts.length<1)return;
+  const W=c.width,H=c.height,m=40;
+  const max=Math.max(...pts.map(p=>p.v))*1.1||1;
+  g.strokeStyle='#334155';g.fillStyle='#94a3b8';g.font='18px sans-serif';
+  for(let i=0;i<=4;i++){const y=m+(H-2*m)*i/4;g.beginPath();g.moveTo(m,y);g.lineTo(W-10,y);g.stroke();g.fillText(Math.round(max*(1-i/4)),2,y+5);}
+  g.strokeStyle='#22c55e';g.lineWidth=3;g.beginPath();
+  pts.forEach((p,i)=>{
+    const x=pts.length===1?W/2:m+(W-m-20)*i/(pts.length-1);
+    const y=H-m-(H-2*m)*p.v/max;
+    i?g.lineTo(x,y):g.moveTo(x,y);
+  });g.stroke();
+  g.fillStyle='#22c55e';
+  pts.forEach((p,i)=>{
+    const x=pts.length===1?W/2:m+(W-m-20)*i/(pts.length-1);
+    const y=H-m-(H-2*m)*p.v/max;g.beginPath();g.arc(x,y,5,0,7);g.fill();
+  });
+}
+
+/* ---------- Poids de corps ---------- */
+function vCorps(){
+  const l=DB.poidsCorps.slice().sort((a,b)=>b.date.localeCompare(a.date));
+  $(`<div class="card"><h3>Ajouter une pesée</h3>
+    <div class="row"><input type="date" id="pd" value="${today()}"><input type="number" inputmode="decimal" id="pk" placeholder="kg"></div>
+    <button class="b" style="width:100%" onclick="addPoids()">Enregistrer</button></div>
+    <div class="card"><div class="mut">Dernier poids</div><div class="big">${l.length?l[0].kg+' kg':'—'}</div></div>
+    <canvas id="cv" width="700" height="360"></canvas>
+    <div class="card" style="margin-top:12px"><h3>Historique</h3>
+    ${l.map(p=>`<div class="row"><div>${p.date}</div><div><b>${p.kg} kg</b></div>
+      <button class="d x" style="flex:0 0 auto" onclick="delPoids('${p.date}')">✕</button></div>`).join('')||'<div class="mut">Aucune pesée.</div>'}</div>`);
+  draw(l.slice().reverse().map(p=>({d:p.date,v:p.kg})));
+}
+function addPoids(){
+  const d=document.getElementById('pd').value,k=parseFloat(document.getElementById('pk').value);
+  if(!d||isNaN(k))return;
+  DB.poidsCorps=DB.poidsCorps.filter(p=>p.date!==d);
+  DB.poidsCorps.push({date:d,kg:k});save();vCorps();
+}
+function delPoids(d){DB.poidsCorps=DB.poidsCorps.filter(p=>p.date!==d);save();vCorps();}
+
+/* ---------- Routines ---------- */
+function vRoutines(){
+  let h='';
+  DB.routines.forEach((r,ri)=>{
+    h+=`<div class="card"><div class="row"><input value="${r.nom}" onchange="DB.routines[${ri}].nom=this.value;save()">
+      <button class="d x" style="flex:0 0 auto" onclick="delRoutine(${ri})">Suppr.</button></div>`;
+    r.exos.forEach((id,i)=>{
+      h+=`<div class="row"><div>${exo(id)?.nom||id}</div>
+        <button class="s x" style="flex:0 0 auto" onclick="mv(${ri},${i},-1)">↑</button>
+        <button class="s x" style="flex:0 0 auto" onclick="mv(${ri},${i},1)">↓</button>
+        <button class="d x" style="flex:0 0 auto" onclick="DB.routines[${ri}].exos.splice(${i},1);save();vRoutines()">✕</button></div>`;
+    });
+    h+=`<div class="row"><select id="add${ri}">${DB.exercices.filter(e=>!r.exos.includes(e.id)).map(e=>`<option value="${e.id}">${e.nom}</option>`).join('')}</select>
+      <button class="s" style="flex:0 0 auto" onclick="addToRoutine(${ri})">Ajouter</button></div></div>`;
+  });
+  h+=`<button class="b" style="width:100%;margin-bottom:12px" onclick="addRoutine()">+ Nouvelle routine</button>
+  <div class="card"><h3>Nouvel exercice</h3>
+    <input id="en" placeholder="Nom" style="margin-bottom:8px">
+    <select id="et" style="margin-bottom:8px">
+      <option value="charge">Poids + reps</option>
+      <option value="bw">Poids de corps (+ lest)</option>
+      <option value="temps">Temps (secondes)</option></select>
+    <button class="b" style="width:100%" onclick="addExo()">Créer</button>
+    <div class="mut" style="margin-top:8px">Retirer un exercice d'une routine ne supprime jamais son historique.</div></div>
+  <div class="card"><h3>Sauvegarde</h3>
+    <button class="s" onclick="exportData()">Exporter (JSON)</button>
+    <button class="s" onclick="document.getElementById('imp').click()">Importer</button>
+    <input type="file" id="imp" class="hide" accept=".json" onchange="importData(this)"></div>`;
+  $(h);
+}
+function mv(ri,i,d){const a=DB.routines[ri].exos,j=i+d;if(j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];save();vRoutines();}
+function addToRoutine(ri){const v=document.getElementById('add'+ri).value;if(v){DB.routines[ri].exos.push(v);save();vRoutines();}}
+function addRoutine(){const n=prompt('Nom de la routine ?');if(n){DB.routines.push({id:uid(),nom:n,exos:[]});save();vRoutines();}}
+function delRoutine(i){if(confirm('Supprimer cette routine ? (les séances passées sont conservées)')){DB.routines.splice(i,1);save();vRoutines();}}
+function addExo(){
+  const n=document.getElementById('en').value.trim(),t=document.getElementById('et').value;
+  if(!n)return;
+  DB.exercices.push({id:uid(),nom:n,bw:t==='bw',type:t==='temps'?'temps':'charge'});
+  save();vRoutines();
+}
+function exportData(){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(DB)],{type:'application/json'}));
+  a.download='gym-tracker-'+today()+'.json';a.click();
+}
+function importData(inp){
+  const f=inp.files[0];if(!f)return;
+  const r=new FileReader();r.onload=()=>{try{DB=JSON.parse(r.result);save();vRoutines();alert('Import réussi');}catch(e){alert('Fichier invalide');}};
+  r.readAsText(f);
+}
+
+render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
