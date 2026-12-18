@@ -228,7 +228,7 @@ function vSeance(){
     const sets=draft.sets.map((s,i)=>({s,i})).filter(o=>o.s.exId===id);
     const prev=dernieresPerfs(id);
     const rec=recordTexte(id,draft.id);
-    h+=`<div class="card"><h3>${e.nom}${e.bw?'<span class="tag">poids de corps</span>':''}</h3>
+    h+=`<div class="card"><h3 style="display:flex;align-items:center;gap:8px"><span style="flex:1">${e.nom}${e.bw?'<span class="tag">poids de corps</span>':''}</span><button class="s" onclick="changerExo('${id}')">⇄ Changer</button></h3>
     ${prev.length?`<div class="mut" style="margin-bottom:4px">Dernière fois : ${prev.map(p=>e.type==='temps'?p.temps+'s':(e.bw?'+'+(p.lest||0):p.poids)+'×'+p.reps).join(' | ')}</div>`:''}
     ${rec?`<div class="rec">${rec}</div>`:''}`;
     sets.forEach((o,k)=>{
@@ -252,6 +252,34 @@ function vSeance(){
       <button class="s" style="width:100%;margin-bottom:90px" onclick="draft=null;timerStop();vSeance()">Annuler</button>`;
   $(h);
 }
+function changerExo(oldId){
+  const old=exo(oldId);
+  const dejaLa=new Set(draft.sets.map(s=>s.exId));
+  const choix=DB.exercices.filter(e=>e.id!==oldId&&e.type===old.type&&e.bw===old.bw&&!dejaLa.has(e.id));
+  const ov=document.createElement('div');
+  ov.id='ov';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:20;display:flex;align-items:flex-end';
+  ov.innerHTML=`<div class="card" style="width:100%;margin:0;border-radius:16px 16px 0 0;max-height:80vh;overflow:auto">
+    <h3>Remplacer ${old.nom} par :</h3>
+    ${choix.map(e=>`<button class="s" style="width:100%;margin-bottom:6px;text-align:left;padding:12px" onclick="remplacerExo('${oldId}','${e.id}')">${e.nom}</button>`).join('')||'<div class="mut" style="margin-bottom:8px">Aucun exercice du même type. Crée-en un dans Routines.</div>'}
+    <div class="mut" style="margin:8px 0 4px">Ou nouvel exercice :</div>
+    <div class="row"><input id="nvnom" placeholder="Nom de la machine"><button class="b" style="flex:0 0 auto" onclick="remplacerNouveau('${oldId}')">OK</button></div>
+    <button class="s" style="width:100%;margin-top:8px" onclick="document.getElementById('ov').remove()">Annuler</button></div>`;
+  document.body.appendChild(ov);
+}
+function remplacerExo(oldId,newId){
+  draft.sets.forEach(s=>{if(s.exId===oldId)s.exId=newId;});
+  const ov=document.getElementById('ov');if(ov)ov.remove();
+  vSeance();
+}
+function remplacerNouveau(oldId){
+  const n=document.getElementById('nvnom').value.trim();if(!n)return;
+  const old=exo(oldId);
+  const id=uid();
+  DB.exercices.push({id,nom:n,bw:old.bw,type:old.type});
+  save();
+  remplacerExo(oldId,id);
+}  
 function valider(i){
   const s=draft.sets[i];
   s.fait=!s.fait;
